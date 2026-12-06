@@ -8,7 +8,7 @@
     "vite": "vite",
     "build": "tauri build",
     "dev:mac": "tauri dev -- --no-default-features",
-    "build:mac": "tauri build -- --no-default-features",
+    "build:mac": "node scripts/build-mac.mjs",
     "frontend:build": "tsc -b && vite build",
     "tauri": "tauri",
     "test": "vitest run",

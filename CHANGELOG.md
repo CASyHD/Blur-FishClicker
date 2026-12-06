@@ -4,6 +4,7 @@
 
 - Added macOS support (12.3+, Apple silicon and Intel): CoreGraphics input, global hotkeys, screen capture for the Pixel Trigger, click overlay and a permission onboarding banner.
 - Added a macOS GitHub Actions workflow (check, test, unsigned .app/.dmg).
+- `npm run build:mac` now signs with a local "BlurFishClicker Dev" identity when present, so macOS permissions survive rebuilds.
 - Added "Click where found" for the line trigger: clicks land on the spot of line A where the marker was found.
 - Added vertical lines for the line trigger (top/bottom scan in addition to left/right).
 - Added a "One colour" search mode for the line trigger: matches a single colour anywhere along the whole line, no second line needed.
