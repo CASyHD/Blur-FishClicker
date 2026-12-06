@@ -28,7 +28,9 @@ pub fn render_line(level: log::Level, target: &str, message: impl Display) -> St
 fn profile_paths() -> &'static (String, String) {
     static PATHS: OnceLock<(String, String)> = OnceLock::new();
     PATHS.get_or_init(|| {
-        let raw = std::env::var("USERPROFILE").unwrap_or_default();
+        let raw = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_default();
         let redacted = match std::path::Path::new(&raw).parent() {
             Some(parent) if !raw.is_empty() => {
                 format!("{}{}<user>", parent.display(), std::path::MAIN_SEPARATOR)
@@ -63,7 +65,9 @@ mod tests {
 
     #[test]
     fn the_profile_name_is_replaced_in_rendered_lines() {
-        let raw = std::env::var("USERPROFILE").unwrap_or_default();
+        let raw = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_default();
         let leaf = std::path::Path::new(&raw)
             .file_name()
             .and_then(|name| name.to_str())

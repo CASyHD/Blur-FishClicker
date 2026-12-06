@@ -28,6 +28,7 @@ import {
   resolveBackgroundSource,
 } from "./backgroundMedia";
 import ElevationPrompt from "./components/ElevationPrompt";
+import PermissionsBanner from "./components/PermissionsBanner";
 import DonationPrompt from "./components/DonationPrompt";
 import UpdateBanner from "./components/Updatebanner";
 import {
@@ -2087,6 +2088,7 @@ export default function App() {
           portable={appInfo.portable}
         />
       )}
+      {!firstRunOpen && <PermissionsBanner />}
       {firstRunOpen ? (
         <FirstRunSetup
           settings={settings}

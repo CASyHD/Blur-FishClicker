@@ -211,6 +211,16 @@ pub fn init_overlay(app: &AppHandle) -> AppResult<()> {
         let _ = sync_overlay_bounds(&window)?;
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        // Keep the overlay out of screen capture where the OS honours it, and
+        // never let it take focus or clicks. `capture.rs` additionally captures
+        // "below" the overlay window, so the trigger never samples its own lines.
+        let _ = window.set_content_protected(true);
+        let _ = window.set_visible_on_all_workspaces(true);
+        let _ = sync_overlay_bounds(&window)?;
+    }
+
     log::info!("[Overlay] Init complete — window configured but hidden");
     Ok(())
 }
@@ -233,7 +243,7 @@ pub fn show_overlay(app: &AppHandle) -> AppResult<()> {
     let bounds = current_virtual_screen_rect()
         .ok_or_else(|| AppError::State("Virtual screen bounds not available".into()))?;
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         sync_overlay_bounds(&window)?;
         let visible = window.is_visible().unwrap_or(false);
@@ -342,7 +352,7 @@ pub fn show_click_points_overlay(app: &AppHandle) -> AppResult<()> {
         settings.click_points.clone()
     };
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         sync_overlay_bounds(&window)?;
         if !points.is_empty() {
@@ -370,7 +380,7 @@ pub fn show_click_point_pick_overlay(app: &AppHandle) -> AppResult<()> {
     let bounds = current_virtual_screen_rect()
         .ok_or_else(|| AppError::State("Virtual screen bounds not available".into()))?;
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         sync_overlay_bounds(&window)?;
         show_overlay_window(&window)?;
@@ -420,7 +430,7 @@ pub fn show_custom_stop_zone_pick_overlay(app: &AppHandle) -> AppResult<()> {
     let bounds = current_virtual_screen_rect()
         .ok_or_else(|| AppError::State("Virtual screen bounds not available".into()))?;
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         sync_overlay_bounds(&window)?;
         show_overlay_window(&window)?;
@@ -563,7 +573,7 @@ pub fn set_pixel_trigger_overlay(app: AppHandle, data: Option<serde_json::Value>
     }
 
     PIXEL_TRIGGER_OVERLAY_ACTIVE.store(true, Ordering::SeqCst);
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         if !window.is_visible().unwrap_or(false) {
             sync_overlay_bounds(&window)?;
@@ -594,7 +604,11 @@ fn hide_overlay_window(window: &tauri::WebviewWindow) {
         }
     }
     #[cfg(not(target_os = "windows"))]
-    let _ = window.hide();
+    {
+        #[cfg(target_os = "macos")]
+        crate::macos::capture::OVERLAY_WINDOW_NUMBER.store(0, Ordering::Relaxed);
+        let _ = window.hide();
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -699,5 +713,38 @@ fn show_overlay_window(window: &tauri::WebviewWindow) -> AppResult<()> {
         );
     }
 
+    Ok(())
+}
+
+/// Overlay spans the union of all displays, in CG global points (the same
+/// space the engine clicks in), so no DPI conversion is needed here.
+#[cfg(target_os = "macos")]
+fn sync_overlay_bounds(window: &tauri::WebviewWindow) -> AppResult<VirtualScreenRect> {
+    let bounds = current_virtual_screen_rect()
+        .ok_or_else(|| AppError::State("Virtual screen bounds not available".into()))?;
+    window.set_position(tauri::LogicalPosition::new(
+        bounds.left as f64,
+        bounds.top as f64,
+    ))?;
+    window.set_size(tauri::LogicalSize::new(
+        bounds.width as f64,
+        bounds.height as f64,
+    ))?;
+    Ok(bounds)
+}
+
+#[cfg(target_os = "macos")]
+fn show_overlay_window(window: &tauri::WebviewWindow) -> AppResult<()> {
+    invalidate_overlay_caches();
+    let _ = window.eval(
+        "document.getElementById('zone-layer').innerHTML = ''; \
+         document.getElementById('click-points-layer').innerHTML = '';",
+    );
+    window.set_always_on_top(true)?;
+    window.show()?;
+    // The window number only exists once the window is on screen. Publishing it
+    // lets the pixel trigger capture everything *below* the overlay.
+    let number = crate::macos::appkit::window_number(window);
+    crate::macos::capture::OVERLAY_WINDOW_NUMBER.store(number, Ordering::Relaxed);
     Ok(())
 }

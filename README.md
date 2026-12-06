@@ -45,6 +45,44 @@ slides over a target zone. While enabled it replaces the normal click speed; sta
 
 ---
 
+## macOS
+
+This tree also builds and runs on **macOS 12.3+ (Apple silicon and Intel)**. The Windows code is untouched; macOS uses its own backend in `src-tauri/src/macos/`.
+
+### First launch: permissions
+
+macOS asks for three permissions (System Settings > Privacy & Security). The app shows a banner with a button for each one that is still missing:
+
+| Permission | Needed for |
+| --- | --- |
+| Accessibility | sending clicks and key presses |
+| Input Monitoring | global hotkeys |
+| Screen Recording | the Pixel Trigger (reading screen pixels) |
+
+The app is signed ad-hoc, so macOS treats **every rebuild as a new app** and drops the grants. After a rebuild, remove the app from each list, add it again and restart it.
+
+### Build (macOS)
+
+Requirements: Xcode Command Line Tools (`xcode-select --install`), Node.js 20+, Rust with the `aarch64-apple-darwin` (or `x86_64-apple-darwin`) target.
+
+```bash
+npm ci
+npm run dev:mac      # development
+npm run build:mac    # .app + .dmg -> src-tauri/target/release/bundle/
+```
+
+`--no-default-features` is required on macOS (the crashpad crash handler ships Windows binaries only); the two scripts above already pass it. The `macOS` GitHub Actions workflow builds, tests and bundles on `macos-14`.
+
+### Differences from Windows
+
+- Coordinates are macOS points (not physical pixels). Click points, stop zones and Pixel Trigger positions saved on Windows do not carry over; set them again.
+- No administrator / elevation handling. macOS has no UAC equivalent; the related settings are hidden.
+- "Close to tray" uses the menu bar icon. Autostart installs a LaunchAgent.
+- Hotkeys are matched against a US keyboard layout. `Cmd` is available as a modifier.
+- Pixel Trigger samples one pixel per point, so on Retina displays colours are read at the point's top-left physical pixel.
+
+---
+
 ## Quick start (fishing mini-game example)
 
 1. Open the **Trigger** tab, mode **Line match**.
@@ -80,5 +118,6 @@ npm run build    # installer -> src-tauri\target\release\bundle\nsis\
 ## License
 
 Like the original, licensed under the [GNU General Public License v3.0](LICENSE).
+The macOS backend is derived from [loleksyuk/Blur-AutoClicker](https://github.com/loleksyuk/Blur-AutoClicker) (GPL-3.0) and [Djozman/Blur-AutoClickerMAC](https://github.com/Djozman/Blur-AutoClickerMAC); thanks to both authors.
 This fork is a **modified version** of Blur-AutoClicker (© Blur009); the changes (pixel trigger, recast, random timings, overlay, start delay) were made in 2026 by CASyHD.
 Original: https://github.com/Blur009/Blur-AutoClicker

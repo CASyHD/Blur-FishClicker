@@ -63,3 +63,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request guidelines and workflow.
+
+
+## macOS
+
+See the "macOS" section of the README. Short version: install Xcode Command Line Tools, then `npm ci && npm run build:mac`. Always build with `--no-default-features` (the scripts do), because the crashpad crash handler is Windows-only.

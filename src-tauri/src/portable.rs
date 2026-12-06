@@ -34,6 +34,15 @@ pub fn init() {
 }
 
 fn detect_portable() -> bool {
+    // A .app bundle is never portable-by-marker; data lives in ~/Library.
+    #[cfg(target_os = "macos")]
+    return false;
+    #[cfg(not(target_os = "macos"))]
+    detect_portable_marker()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn detect_portable_marker() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };

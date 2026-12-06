@@ -1,3 +1,4 @@
+import { IS_MAC } from "../../../../platform";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { logDiagnostic } from "../../../../diagnostics";
@@ -454,24 +455,26 @@ export default function BehaviorSection({
         title="Startup"
         description="How the app starts, and what closing it does."
       >
-        <div className="settings-row">
-          <div className="settings-label-group">
-            <span className="settings-label">Run as Administrator</span>
-            <span className="settings-sublabel">
-              Start as administrator so elevated windows accept clicks.
-            </span>
-            <span className="settings-note">{elevationNote()}</span>
+        {!IS_MAC && (
+          <div className="settings-row">
+            <div className="settings-label-group">
+              <span className="settings-label">Run as Administrator</span>
+              <span className="settings-sublabel">
+                Start as administrator so elevated windows accept clicks.
+              </span>
+              <span className="settings-note">{elevationNote()}</span>
+            </div>
+            <div className="settings-toggle-wrapper">
+              <button
+                className={`settings-toggle ${settings.alwaysRunAsAdmin ? "on" : "off"}`}
+                disabled={elevation === null && !elevationFailed}
+                onClick={handleAlwaysRunAsAdminToggle}
+              >
+                <span className="settings-toggle-knob" />
+              </button>
+            </div>
           </div>
-          <div className="settings-toggle-wrapper">
-            <button
-              className={`settings-toggle ${settings.alwaysRunAsAdmin ? "on" : "off"}`}
-              disabled={elevation === null && !elevationFailed}
-              onClick={handleAlwaysRunAsAdminToggle}
-            >
-              <span className="settings-toggle-knob" />
-            </button>
-          </div>
-        </div>
+        )}
 
         <div className="settings-row">
           <div className="settings-label-group">
@@ -512,7 +515,7 @@ export default function BehaviorSection({
             <div className="settings-label-group">
               <span className="settings-label">Run on Startup</span>
               <span className="settings-sublabel">
-                Start with Windows, hidden in the tray.
+                Start at login, hidden in the tray.
               </span>
             </div>
             <div className="settings-toggle-wrapper">
@@ -528,24 +531,28 @@ export default function BehaviorSection({
         )}
       </SettingsCard>
 
-      <SettingsCard title="Notices">
-        <div className="settings-row">
-          <div className="settings-label-group">
-            <span className="settings-label">Administrator Window Notice</span>
-            <span className="settings-sublabel">
-              Warn and offer a restart when an admin window takes focus.
-            </span>
+      {!IS_MAC && (
+        <SettingsCard title="Notices">
+          <div className="settings-row">
+            <div className="settings-label-group">
+              <span className="settings-label">
+                Administrator Window Notice
+              </span>
+              <span className="settings-sublabel">
+                Warn and offer a restart when an admin window takes focus.
+              </span>
+            </div>
+            <div className="settings-toggle-wrapper">
+              <button
+                className={`settings-toggle ${settings.elevationNoticeEnabled ? "on" : "off"}`}
+                onClick={handleElevationNoticeToggle}
+              >
+                <span className="settings-toggle-knob" />
+              </button>
+            </div>
           </div>
-          <div className="settings-toggle-wrapper">
-            <button
-              className={`settings-toggle ${settings.elevationNoticeEnabled ? "on" : "off"}`}
-              onClick={handleElevationNoticeToggle}
-            >
-              <span className="settings-toggle-knob" />
-            </button>
-          </div>
-        </div>
-      </SettingsCard>
+        </SettingsCard>
+      )}
 
       <RestartAdminDialog
         open={pendingAction === "restart-as-admin"}

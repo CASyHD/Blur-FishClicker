@@ -1,5 +1,10 @@
 # UNRELEASED
 
+## New
+
+- Added macOS support (12.3+, Apple silicon and Intel): CoreGraphics input, global hotkeys, screen capture for the Pixel Trigger, click overlay and a permission onboarding banner.
+- Added a macOS GitHub Actions workflow (check, test, unsigned .app/.dmg).
+
 # v3.10.2 - 06.11.2026 (d.m.y)
 
 ## New

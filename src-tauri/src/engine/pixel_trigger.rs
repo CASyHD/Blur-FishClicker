@@ -13,6 +13,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use tauri::Manager;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
     SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
@@ -41,7 +42,7 @@ const POLL_SLEEP: Duration = Duration::from_millis(1);
 /// Give up after this many consecutive failed captures (~ a few seconds).
 const MAX_CAPTURE_FAILURES: u32 = 2_000;
 /// Hard cap on the capture rectangle so a misconfigured line cannot grab half a screen per poll.
-const MAX_CAPTURE_PIXELS: usize = 4_000_000;
+pub(crate) const MAX_CAPTURE_PIXELS: usize = 4_000_000;
 
 pub const MAX_POINTS: usize = 16;
 pub const MAX_ACTIONS: usize = 16;
@@ -264,8 +265,13 @@ pub fn config_from_settings(settings: &ClickerSettings) -> AppResult<Option<Pixe
 
 // ---------------------------------------------------------------------------
 // Screen capture (GDI). Small rectangles only, so BitBlt is cheap enough.
+// macOS: see `macos/capture.rs` (CoreGraphics), same API.
 // ---------------------------------------------------------------------------
 
+#[cfg(target_os = "macos")]
+pub use crate::macos::capture::ScreenGrabber;
+
+#[cfg(target_os = "windows")]
 pub struct ScreenGrabber {
     screen_dc: HDC,
     mem_dc: HDC,
@@ -276,6 +282,7 @@ pub struct ScreenGrabber {
     height: usize,
 }
 
+#[cfg(target_os = "windows")]
 impl ScreenGrabber {
     pub fn new() -> Option<Self> {
         unsafe {
@@ -398,6 +405,7 @@ impl ScreenGrabber {
     }
 }
 
+#[cfg(target_os = "windows")]
 impl Drop for ScreenGrabber {
     fn drop(&mut self) {
         self.release_bitmap();
@@ -525,6 +533,7 @@ pub struct PixelSample {
 
 /// `true` when the screen point lies on Blur's visible main window. Clicking
 /// there would operate Blur itself, e.g. its close button.
+#[cfg(target_os = "windows")]
 pub fn point_on_main_window(app: &tauri::AppHandle, x: i32, y: i32) -> bool {
     let Some(window) = app.get_webview_window("main") else {
         return false;
@@ -539,6 +548,33 @@ pub fn point_on_main_window(app: &tauri::AppHandle, x: i32, y: i32) -> bool {
     let height = i32::try_from(size.height).unwrap_or(i32::MAX);
     (pos.x..pos.x.saturating_add(width)).contains(&x)
         && (pos.y..pos.y.saturating_add(height)).contains(&y)
+}
+
+/// macOS: window geometry is physical pixels, but screen points (what the event taps and
+/// the capture use) are logical, so divide by the window's scale factor first.
+#[cfg(target_os = "macos")]
+pub fn point_on_main_window(app: &tauri::AppHandle, x: i32, y: i32) -> bool {
+    let Some(window) = app.get_webview_window("main") else {
+        return false;
+    };
+    if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return false;
+    }
+    let (Ok(pos), Ok(size), Ok(scale)) = (
+        window.outer_position(),
+        window.outer_size(),
+        window.scale_factor(),
+    ) else {
+        return false;
+    };
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    let (left, top) = (f64::from(pos.x) / scale, f64::from(pos.y) / scale);
+    let (width, height) = (
+        f64::from(size.width) / scale,
+        f64::from(size.height) / scale,
+    );
+    let (px, py) = (f64::from(x), f64::from(y));
+    px >= left && px < left + width && py >= top && py < top + height
 }
 
 /// Cursor position plus the colour underneath it.
@@ -561,6 +597,18 @@ pub fn sample_at(app: &tauri::AppHandle, x: i32, y: i32) -> Option<PixelSample> 
 // ---------------------------------------------------------------------------
 // Run loop
 // ---------------------------------------------------------------------------
+
+#[cfg(target_os = "windows")]
+const CLICK_REJECTED_REASON: &str =
+    "Windows rejected the simulated click (elevated or secure window?)";
+#[cfg(target_os = "macos")]
+const CLICK_REJECTED_REASON: &str =
+    "macOS rejected the simulated click (grant Accessibility permission, or a secure input field is active)";
+
+#[cfg(target_os = "windows")]
+const CAPTURE_UNAVAILABLE_REASON: &str = "Pixel trigger: screen capture unavailable";
+#[cfg(target_os = "macos")]
+const CAPTURE_UNAVAILABLE_REASON: &str = crate::macos::capture::PERMISSION_HINT;
 
 fn click_at(x: i32, y: i32, down: u32, up: u32, hold: Duration) -> bool {
     move_mouse(x, y);
@@ -599,9 +647,7 @@ fn guarded_click(
         hold.as_millis()
     );
     if !click_at(x, y, down, up, hold) {
-        return Err(String::from(
-            "Windows rejected the simulated click (elevated or secure window?)",
-        ));
+        return Err(String::from(CLICK_REJECTED_REASON));
     }
     Ok(())
 }
@@ -647,7 +693,7 @@ pub fn run_trigger_loop(
     start_time: Instant,
 ) -> (i64, String) {
     let Some(mut grabber) = ScreenGrabber::new() else {
-        return (0, String::from("Pixel trigger: screen capture unavailable"));
+        return (0, String::from(CAPTURE_UNAVAILABLE_REASON));
     };
     let app = control.app();
     let state = app.state::<ClickerState>();

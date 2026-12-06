@@ -422,8 +422,15 @@
             }
         }
 
+        // Backend coordinates are physical pixels on Windows (divide by DPR to get
+        // CSS px) but CG points on macOS, which already equal CSS px.
+        const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+        function coordScale() {
+            return IS_MAC ? 1 : window.devicePixelRatio || 1;
+        }
+
         function addZone(x, y, w, h, cls, label) {
-            const scale = window.devicePixelRatio || 1;
+            const scale = coordScale();
             x = x / scale;
             y = y / scale;
             w = w / scale;
@@ -494,7 +501,7 @@
         }
 
         function addClickPointDot(point, index) {
-            const scale = window.devicePixelRatio || 1;
+            const scale = coordScale();
             const color = stableDotColor(point, index);
 
             if (point.radius > 0) {
@@ -538,7 +545,7 @@
             pixelTriggerLayer.innerHTML = '';
             if (!data || typeof data !== 'object') return;
 
-            const scale = window.devicePixelRatio || 1;
+            const scale = coordScale();
             const ox = ptNum(data.originX) || 0;
             const oy = ptNum(data.originY) || 0;
             const X = (v) => (v - ox) / scale;
@@ -653,7 +660,7 @@
         }
 
         function updateFloatingPrompt(prompt, rawX, rawY) {
-            const scale = window.devicePixelRatio || 1;
+            const scale = coordScale();
             const gap = 18;
             const x = rawX / scale + gap;
             const y = rawY / scale + gap;

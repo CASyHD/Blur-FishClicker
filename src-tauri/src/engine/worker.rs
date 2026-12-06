@@ -14,7 +14,9 @@ use crate::ClickerSettings;
 use crate::ClickerState;
 use crate::ClickerStatusPayload;
 use crate::STATUS_EVENT;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED,
 };
@@ -34,25 +36,33 @@ use super::process;
 use super::rng::SmallRng;
 use super::ClickPointTarget;
 use super::ClickerConfig;
+#[cfg(target_os = "windows")]
 use super::NtSetTimerResolution;
 use super::RunOutcome;
 use super::SendResult;
 use super::CLICK_COUNT;
 
+#[cfg(target_os = "windows")]
 const INJECTION_REJECTED_REASON: &str =
     "Windows accepted only part of the simulated input (secure desktop, elevated target, or session isolation)";
+#[cfg(target_os = "macos")]
+const INJECTION_REJECTED_REASON: &str =
+    "macOS rejected the simulated input (grant Accessibility permission, or a secure input field is active)";
 
 // -- CPU measurement --
 // changed from normal cpu measurement because it was not accurately
 // showing cpu usage for short clicker run times.
 
+#[cfg(target_os = "windows")]
 windows_targets::link!(
     "kernel32.dll" "system" fn QueryThreadCycleTime(thread: *mut core::ffi::c_void, cycles: *mut u64) -> i32
 );
+#[cfg(target_os = "windows")]
 windows_targets::link!(
     "kernel32.dll" "system" fn GetCurrentThread() -> *mut core::ffi::c_void
 );
 
+#[cfg(target_os = "windows")]
 #[inline]
 fn thread_cycles() -> u64 {
     let mut cycles: u64 = 0;
@@ -60,6 +70,24 @@ fn thread_cycles() -> u64 {
         QueryThreadCycleTime(GetCurrentThread(), &mut cycles);
     }
     cycles
+}
+
+/// macOS exposes per-thread CPU time rather than cycles. Counting nanoseconds makes
+/// `measure_cycle_freq` calibrate to ~1 GHz, so the rest of the CPU accounting works
+/// unchanged.
+#[cfg(target_os = "macos")]
+#[inline]
+fn thread_cycles() -> u64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a valid out-pointer for the duration of the call.
+    let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    if ok != 0 {
+        return 0;
+    }
+    (ts.tv_sec as u64).saturating_mul(1_000_000_000) + ts.tv_nsec as u64
 }
 
 impl ClickerConfig {
@@ -88,8 +116,10 @@ fn measure_cycle_freq() -> f64 {
     }
 }
 
+#[cfg(target_os = "windows")]
 struct TimerResolutionGuard;
 
+#[cfg(target_os = "windows")]
 impl TimerResolutionGuard {
     fn new() -> Self {
         let mut current = 0u32;
@@ -105,10 +135,31 @@ impl TimerResolutionGuard {
     }
 }
 
+#[cfg(target_os = "windows")]
 impl Drop for TimerResolutionGuard {
     fn drop(&mut self) {
         let mut current = 0u32;
         unsafe { NtSetTimerResolution(10000, 0, &mut current) };
+    }
+}
+
+/// macOS counterpart of the Windows timer-resolution request: raises the worker thread
+/// to the interactive QoS class and opts the process out of App Nap while it runs.
+#[cfg(target_os = "macos")]
+struct TimerResolutionGuard {
+    _activity: crate::macos::appkit::ActivityGuard,
+}
+
+#[cfg(target_os = "macos")]
+impl TimerResolutionGuard {
+    fn new() -> Self {
+        let status = crate::macos::appkit::raise_thread_qos();
+        if status != 0 {
+            log::warn!("[Timer] could not raise the worker thread QoS (status {status})");
+        }
+        Self {
+            _activity: crate::macos::appkit::ActivityGuard::begin(),
+        }
     }
 }
 
@@ -432,9 +483,16 @@ fn interval_secs_from_settings(settings: &ClickerSettings) -> AppResult<f64> {
 const MAX_START_DELAY_MS: u32 = 60_000;
 pub(crate) const START_DELAY_CANCELLED_REASON: &str = "Stopped during start delay";
 
+#[cfg(target_os = "windows")]
 fn max_double_click_gap_ms() -> u32 {
     let system_timeout_ms = unsafe { GetDoubleClickTime() };
     ((system_timeout_ms as f64) * 0.9).floor() as u32
+}
+
+#[cfg(target_os = "macos")]
+fn max_double_click_gap_ms() -> u32 {
+    let system_timeout_ms = crate::macos::appkit::double_click_interval_secs() * 1000.0;
+    (system_timeout_ms * 0.9).floor().max(0.0) as u32
 }
 
 fn current_cycle_target(config: &ClickerConfig, click_point_index: usize) -> ClickPointTarget {
@@ -705,6 +763,7 @@ struct ClickerContext {
     double_click_gap_ms: u32,
 }
 
+#[cfg(target_os = "windows")]
 fn get_keyboard_repeat_settings() -> (u32, u32) {
     // SPI_GETKEYBOARDDELAY: 0=250ms, 1=500ms, 2=750ms, 3=1000ms
     let mut delay_setting: u32 = 0;
@@ -743,6 +802,19 @@ fn get_keyboard_repeat_settings() -> (u32, u32) {
     };
 
     (repeat_delay_ms, repeat_interval_ms)
+}
+
+#[cfg(target_os = "macos")]
+fn get_keyboard_repeat_settings() -> (u32, u32) {
+    let (delay_secs, interval_secs) = crate::macos::appkit::key_repeat_secs();
+    let to_ms = |secs: f64, fallback: u32| {
+        if secs.is_finite() && secs > 0.0 {
+            (secs * 1000.0).round() as u32
+        } else {
+            fallback
+        }
+    };
+    (to_ms(delay_secs, 500), to_ms(interval_secs, 33))
 }
 
 impl ClickerContext {

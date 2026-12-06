@@ -1,5 +1,9 @@
 mod crash_handler;
 mod diagnostics;
+#[cfg(target_os = "windows")]
+mod elevation;
+#[cfg(target_os = "macos")]
+#[path = "macos/elevation.rs"]
 mod elevation;
 mod error;
 mod portable;
@@ -7,16 +11,38 @@ mod settings;
 pub use settings::ClickerSettings;
 mod app_events;
 mod app_state;
+#[cfg(target_os = "windows")]
 mod autostart;
+#[cfg(target_os = "macos")]
+#[path = "macos/autostart.rs"]
+mod autostart;
+#[cfg(target_os = "windows")]
 mod click_point_picker;
+#[cfg(target_os = "macos")]
+#[path = "macos/click_point_picker.rs"]
+mod click_point_picker;
+#[cfg(target_os = "windows")]
+mod custom_stop_zone_picker;
+#[cfg(target_os = "macos")]
+#[path = "macos/custom_stop_zone_picker.rs"]
 mod custom_stop_zone_picker;
 mod engine;
+#[cfg(target_os = "windows")]
+mod hotkeys;
+#[cfg(target_os = "macos")]
+#[path = "macos/hotkeys.rs"]
 mod hotkeys;
 mod icon;
 mod indicator;
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos;
 mod notifications;
 mod overlay;
+#[cfg(target_os = "windows")]
+mod session_end;
+#[cfg(target_os = "macos")]
+#[path = "macos/session_end.rs"]
 mod session_end;
 mod startup;
 mod theme_window;
@@ -123,6 +149,7 @@ pub(crate) fn force_foreground(window: &tauri::WebviewWindow) {
 /// style. The extended style is cached in the window frame, so a bare
 /// `SetWindowLongPtr` can leave the old behaviour in place; the frame change
 /// below is what makes the new style take effect.
+#[cfg(target_os = "windows")]
 fn apply_ws_ex_noactivate(window: &tauri::WebviewWindow, enable: bool) -> Option<u32> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Foundation::{GetLastError, SetLastError};
@@ -306,6 +333,7 @@ Please check the log for details.",
             body.replace('\n', " / ")
         );
 
+        #[cfg(target_os = "windows")]
         unsafe {
             use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
             use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR;
@@ -839,6 +867,8 @@ If you extracted the app to a folder you cannot write to (such as Program Files)
             ui_commands::set_webview_zoom,
             ui_commands::get_text_scale_factor,
             ui_commands::list_font_families,
+            ui_commands::get_permission_status,
+            ui_commands::request_permission,
             ui_commands::get_elevation_state,
             ui_commands::relaunch_as_admin,
             ui_commands::relaunch_without_admin,
@@ -904,6 +934,11 @@ If you extracted the app to a folder you cannot write to (such as Program Files)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             match &event {
+                // Dock icon clicked while the window is hidden ("close to tray").
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { .. } => {
+                    show_main_window(app_handle);
+                }
                 tauri::RunEvent::ExitRequested { .. } => {
                     // Central shutdown: fires for window close, tray quit,
                     // quit_app, and updater restarts. Drops the crashpad client

@@ -88,6 +88,12 @@ const DEFAULT_INVOKE_RESULTS: Record<string, unknown> = {
   set_accent_color: null,
   set_webview_zoom: null,
   get_cursor_position: null,
+  get_permission_status: {
+    supported: false,
+    accessibility: true,
+    inputMonitoring: true,
+    screenRecording: true,
+  },
   register_master: null,
   set_elevation_notice_enabled: null,
   prepare_main_window: null,

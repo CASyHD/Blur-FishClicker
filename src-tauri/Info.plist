@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Shown by macOS in the Screen Recording prompt (pixel trigger reads screen colours). -->
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Blur-FishClicker reads pixel colours on your screen for the Pixel Trigger.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Blur-FishClicker checks which app is in the foreground for the process list.</string>
+</dict>
+</plist>

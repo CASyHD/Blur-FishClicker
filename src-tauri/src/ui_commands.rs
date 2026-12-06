@@ -561,7 +561,20 @@ pub fn get_cursor_position(window: tauri::WebviewWindow) -> Option<CursorPoint> 
         })
     }
 
-    #[cfg(not(target_os = "windows"))]
+    // macOS: the engine reports CG points; the frontend expects physical px
+    // relative to the window (it divides by devicePixelRatio itself).
+    #[cfg(target_os = "macos")]
+    {
+        let (x, y) = crate::engine::mouse::current_cursor_position()?;
+        let scale = window.scale_factor().ok()?;
+        let origin = window.inner_position().ok()?;
+        Some(CursorPoint {
+            x: x as f64 * scale - origin.x as f64,
+            y: y as f64 * scale - origin.y as f64,
+        })
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = window;
         None
@@ -999,4 +1012,59 @@ mod tests {
             .is_none());
         assert!(recoveries(temp.path()).is_empty());
     }
+}
+
+/// Privacy permissions the macOS build needs. `supported` is false elsewhere, so
+/// the UI can skip the whole onboarding.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionStatusPayload {
+    pub supported: bool,
+    pub accessibility: bool,
+    pub input_monitoring: bool,
+    pub screen_recording: bool,
+}
+
+fn permission_status_payload() -> PermissionStatusPayload {
+    #[cfg(target_os = "macos")]
+    {
+        let status = crate::macos::permissions::status();
+        PermissionStatusPayload {
+            supported: true,
+            accessibility: status.accessibility,
+            input_monitoring: status.input_monitoring,
+            screen_recording: status.screen_recording,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        PermissionStatusPayload {
+            supported: false,
+            accessibility: true,
+            input_monitoring: true,
+            screen_recording: true,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_permission_status() -> PermissionStatusPayload {
+    permission_status_payload()
+}
+
+/// `kind` is `accessibility`, `inputMonitoring` or `screenRecording`. Triggers the
+/// system prompt where one exists and opens the matching System Settings pane.
+#[tauri::command]
+pub fn request_permission(kind: String) -> AppResult<PermissionStatusPayload> {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::macos::permissions::{open_settings, request, Permission};
+        let permission = Permission::parse(&kind)
+            .ok_or_else(|| AppError::State(format!("Unknown permission: {kind}")))?;
+        request(permission);
+        open_settings(permission);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = kind;
+    Ok(permission_status_payload())
 }

@@ -58,7 +58,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     tab: "behavior",
     card: "Startup",
     label: "Run on Startup",
-    hint: "Start with Windows, hidden in the tray.",
+    hint: "Start at login, hidden in the tray.",
   },
   {
     tab: "behavior",

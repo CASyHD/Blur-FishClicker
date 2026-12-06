@@ -2,7 +2,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
+#[cfg(not(target_os = "macos"))]
+use tauri::{PhysicalPosition, PhysicalSize};
 
 use crate::engine::mouse::{current_cursor_position, current_monitor_rects, VirtualScreenRect};
 use crate::error::poisoned_inner;
@@ -691,11 +693,25 @@ fn place(app: &AppHandle, monitor: VirtualScreenRect, config: &IndicatorConfig) 
         let Some(window) = handle.get_webview_window(WINDOW_LABEL) else {
             return;
         };
-        if let Err(e) = window.set_size(PhysicalSize::new(width as u32, height as u32)) {
-            log::warn!("[indicator] set_size failed: {e}");
+        // macOS monitor rects are CG points, so size and position are logical
+        // there; the dpi above is 96 and scale_px is the identity.
+        #[cfg(target_os = "macos")]
+        {
+            if let Err(e) = window.set_size(tauri::LogicalSize::new(width as f64, height as f64)) {
+                log::warn!("[indicator] set_size failed: {e}");
+            }
+            if let Err(e) = window.set_position(tauri::LogicalPosition::new(x as f64, y as f64)) {
+                log::warn!("[indicator] set_position failed: {e}");
+            }
         }
-        if let Err(e) = window.set_position(PhysicalPosition::new(x, y)) {
-            log::warn!("[indicator] set_position failed: {e}");
+        #[cfg(not(target_os = "macos"))]
+        {
+            if let Err(e) = window.set_size(PhysicalSize::new(width as u32, height as u32)) {
+                log::warn!("[indicator] set_size failed: {e}");
+            }
+            if let Err(e) = window.set_position(PhysicalPosition::new(x, y)) {
+                log::warn!("[indicator] set_position failed: {e}");
+            }
         }
     });
 }
