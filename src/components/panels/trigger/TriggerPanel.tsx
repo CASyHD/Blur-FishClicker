@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "../advanced/sections/shared.css";
 import "./TriggerPanel.css";
+import { logDiagnostic } from "../../../diagnostics";
 import type { Settings } from "../../../store";
 import {
   PIXEL_DELAY_LIMIT,
@@ -323,6 +324,7 @@ export default function TriggerPanel({ settings, update, running }: Props) {
   const points = settings.pixelTriggerPoints;
   const actions = settings.pixelTriggerActions;
   const mode = settings.pixelTriggerMode;
+  const clickAtFound = mode === "line" && settings.pixelTriggerClickAtFound;
 
   const patchLine = useCallback(
     (patch: Partial<PixelTriggerLine>) =>
@@ -483,7 +485,10 @@ export default function TriggerPanel({ settings, update, running }: Props) {
           negate: p.negate,
           matched: probe?.points[i]?.matched ?? false,
         })),
-        actions: actions.map((a) => ({ x: a.x, y: a.y, delayMs: a.delayMs })),
+        // With "click where found" the click lands on the marker, not on these rows.
+        actions: clickAtFound
+          ? []
+          : actions.map((a) => ({ x: a.x, y: a.y, delayMs: a.delayMs })),
         matched: probe?.matched ?? false,
         anchorX: probe?.anchorX ?? null,
         recast: recast.enabled
@@ -498,8 +503,10 @@ export default function TriggerPanel({ settings, update, running }: Props) {
               }))
           : [],
       },
-    }).catch(() => undefined);
-  }, [showOnScreen, mode, line, points, actions, probe, recast]);
+    }).catch((err) =>
+      logDiagnostic("TriggerPanel.overlay", { error: JSON.stringify(err) }),
+    );
+  }, [showOnScreen, mode, line, points, actions, probe, recast, clickAtFound]);
   useEffect(() => {
     if (!showOnScreen) return;
     return () => {
@@ -850,8 +857,26 @@ export default function TriggerPanel({ settings, update, running }: Props) {
           Advanced. “Wait” is the pause before that click, e.g. step 2 recasts
           after 1500 ms.
         </div>
+        {mode === "line" && (
+          <div className="trig-row">
+            <Label>Click where found</Label>
+            <ToggleBtn
+              value={settings.pixelTriggerClickAtFound}
+              onChange={(v) => update({ pixelTriggerClickAtFound: v })}
+            />
+            <span className="trig-dim">
+              Clicks land on the marker found on line A (x = where it was found,
+              y = line A) instead of the x / y below. Without any row below, one
+              click is sent.
+            </span>
+          </div>
+        )}
         {actions.length === 0 && (
-          <div className="trig-empty">No click positions yet.</div>
+          <div className="trig-empty">
+            {clickAtFound
+              ? "One click at the found position."
+              : "No click positions yet."}
+          </div>
         )}
         {actions.map((a, i) => (
           <div className="trig-row" key={a.id}>

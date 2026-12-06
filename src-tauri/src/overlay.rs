@@ -730,6 +730,13 @@ fn sync_overlay_bounds(window: &tauri::WebviewWindow) -> AppResult<VirtualScreen
         bounds.width as f64,
         bounds.height as f64,
     ))?;
+    log::info!(
+        "[Overlay] bounds synced: x={} y={} w={} h={}",
+        bounds.left,
+        bounds.top,
+        bounds.width,
+        bounds.height
+    );
     Ok(bounds)
 }
 
@@ -746,5 +753,12 @@ fn show_overlay_window(window: &tauri::WebviewWindow) -> AppResult<()> {
     // lets the pixel trigger capture everything *below* the overlay.
     let number = crate::macos::appkit::window_number(window);
     crate::macos::capture::OVERLAY_WINDOW_NUMBER.store(number, Ordering::Relaxed);
+    log::info!(
+        "[Overlay] shown: visible={:?} pos={:?} size={:?} window_number={}",
+        window.is_visible(),
+        window.outer_position(),
+        window.outer_size(),
+        number
+    );
     Ok(())
 }

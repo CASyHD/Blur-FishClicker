@@ -125,6 +125,29 @@ pub struct LineEvaluation {
     pub matched: bool,
 }
 
+impl LineEvaluation {
+    /// Absolute x of the anchor when the rule matched. `x1` is the line's left edge.
+    pub fn match_x(&self, x1: i32) -> Option<i32> {
+        self.anchor_offset
+            .filter(|_| self.matched)
+            .map(|offset| x1 + offset as i32)
+    }
+}
+
+/// Where a click lands: its configured position, or the spot where the line rule
+/// found its anchor when "click where found" is on.
+pub fn click_target(
+    configured: (i32, i32),
+    found: Option<(i32, i32)>,
+    at_found: bool,
+) -> (i32, i32) {
+    if at_found {
+        found.unwrap_or(configured)
+    } else {
+        configured
+    }
+}
+
 /// Centre of the longest run of pixels matching `rule`, if that run is at
 /// least `min_run` long.
 pub fn find_anchor_center(row: &[Rgb], rule: &ColorRule, min_run: usize) -> Option<usize> {
@@ -360,5 +383,31 @@ mod tests {
         };
         assert!(!p.matches(GREEN));
         assert!(p.matches(DARK));
+    }
+
+    #[test]
+    fn match_x_is_absolute_and_only_set_on_a_match() {
+        let arrow = row(400, DARK, &[(150, 162, WHITE)]);
+        let bar = row(400, DARK, &[(120, 230, GREEN)]);
+        let hit = evaluate_line(&arrow, &bar, &white_rule(), &green_rule());
+        assert_eq!(hit.match_x(1000), Some(1155));
+
+        // Anchor found but the check colour is missing: no click position.
+        let off_zone = row(400, DARK, &[(300, 312, WHITE)]);
+        let miss = evaluate_line(&off_zone, &bar, &white_rule(), &green_rule());
+        assert_eq!(miss.anchor_offset, Some(305));
+        assert_eq!(miss.match_x(1000), None);
+
+        assert_eq!(LineEvaluation::default().match_x(1000), None);
+    }
+
+    #[test]
+    fn click_target_follows_the_found_spot_only_when_enabled() {
+        let configured = (10, 20);
+        let found = Some((500, 300));
+        assert_eq!(click_target(configured, found, false), configured);
+        assert_eq!(click_target(configured, found, true), (500, 300));
+        // No hit (e.g. points mode): fall back to the configured position.
+        assert_eq!(click_target(configured, None, true), configured);
     }
 }

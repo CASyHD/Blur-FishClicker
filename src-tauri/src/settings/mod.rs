@@ -336,6 +336,9 @@ pub struct ClickerSettings {
     /// Randomize waits and click hold within their min..max ranges.
     #[serde(default)]
     pub pixel_trigger_randomize: bool,
+    /// Line mode: click where the marker was found on line A instead of at the action positions.
+    #[serde(default)]
+    pub pixel_trigger_click_at_found: bool,
     #[serde(default)]
     pub pixel_trigger_cooldown_max_ms: u32,
     #[serde(default = "default_pixel_trigger_hold_ms")]
@@ -463,6 +466,7 @@ impl Default for ClickerSettings {
             pixel_trigger_cooldown_ms: default_pixel_trigger_cooldown_ms(),
             pixel_trigger_recast: PixelTriggerRecastSettings::default(),
             pixel_trigger_randomize: false,
+            pixel_trigger_click_at_found: false,
             pixel_trigger_cooldown_max_ms: 0,
             pixel_trigger_hold_ms: default_pixel_trigger_hold_ms(),
             pixel_trigger_hold_max_ms: default_pixel_trigger_hold_max_ms(),
@@ -976,6 +980,7 @@ mod tests {
             "pixelTriggerCooldownMs",
             "pixelTriggerRecast",
             "pixelTriggerRandomize",
+            "pixelTriggerClickAtFound",
             "pixelTriggerCooldownMaxMs",
             "pixelTriggerHoldMs",
             "pixelTriggerHoldMaxMs",

@@ -22,7 +22,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use super::failsafe::should_stop_for_failsafe;
 use super::mouse::{current_cursor_position, get_button_flags, move_mouse, send_mouse_event};
 use super::pixel_match::{
-    evaluate_line, ColorRule, LineEvaluation, LineRule, MsRange, PointRule, Rgb,
+    click_target, evaluate_line, ColorRule, LineEvaluation, LineRule, MsRange, PointRule, Rgb,
 };
 use super::process;
 use super::rng::SmallRng;
@@ -64,6 +64,8 @@ pub enum PixelTriggerRule {
 pub struct PixelTriggerConfig {
     pub rule: PixelTriggerRule,
     pub actions: Vec<PixelTriggerAction>,
+    /// Line mode: click where the anchor was found instead of at the action's x / y.
+    pub click_at_found: bool,
     pub cooldown: MsRange,
     /// How long each click holds the button down.
     pub hold: MsRange,
@@ -231,7 +233,9 @@ pub fn config_from_settings(settings: &ClickerSettings) -> AppResult<Option<Pixe
     }
     let rule = rule_from_settings(settings)?;
     let randomize = settings.pixel_trigger_randomize;
-    let actions: Vec<PixelTriggerAction> = settings
+    let click_at_found =
+        settings.pixel_trigger_click_at_found && matches!(rule, PixelTriggerRule::Line(_));
+    let mut actions: Vec<PixelTriggerAction> = settings
         .pixel_trigger_actions
         .iter()
         .take(MAX_ACTIONS)
@@ -241,6 +245,14 @@ pub fn config_from_settings(settings: &ClickerSettings) -> AppResult<Option<Pixe
             delay: MsRange::new(u64::from(a.delay_ms), u64::from(a.delay_max_ms), randomize),
         })
         .collect();
+    if actions.is_empty() && click_at_found {
+        // One plain click at the found spot, no extra row needed.
+        actions.push(PixelTriggerAction {
+            x: 0,
+            y: 0,
+            delay: MsRange::fixed(0),
+        });
+    }
     if actions.is_empty() {
         return Err(AppError::InvalidSetting(String::from(
             "Pixel trigger: add at least one click position",
@@ -249,6 +261,7 @@ pub fn config_from_settings(settings: &ClickerSettings) -> AppResult<Option<Pixe
     Ok(Some(PixelTriggerConfig {
         rule,
         actions,
+        click_at_found,
         cooldown: MsRange::new(
             u64::from(settings.pixel_trigger_cooldown_ms),
             u64::from(settings.pixel_trigger_cooldown_max_ms),
@@ -456,17 +469,21 @@ fn evaluate_line_rule(grabber: &mut ScreenGrabber, rule: &LineRule) -> Option<Li
     ))
 }
 
-/// One poll. `None` = capture failed.
-fn evaluate(grabber: &mut ScreenGrabber, rule: &PixelTriggerRule) -> Option<bool> {
+/// Where the rule matched (line mode: the anchor on line A; points mode: the first pixel).
+type Hit = (i32, i32);
+
+/// One poll. `None` = capture failed, `Some(None)` = no match.
+fn evaluate(grabber: &mut ScreenGrabber, rule: &PixelTriggerRule) -> Option<Option<Hit>> {
     match rule {
-        PixelTriggerRule::Line(line) => evaluate_line_rule(grabber, line).map(|e| e.matched),
+        PixelTriggerRule::Line(line) => evaluate_line_rule(grabber, line)
+            .map(|e| e.match_x(line.x1).map(|x| (x, line.anchor_y))),
         PixelTriggerRule::Points(points) => {
             for p in points {
                 if !p.matches(grabber.pixel(p.x, p.y)?) {
-                    return Some(false);
+                    return Some(None);
                 }
             }
-            Some(!points.is_empty())
+            Some(points.first().map(|p| (p.x, p.y)))
         }
     }
 }
@@ -738,7 +755,7 @@ pub fn run_trigger_loop(
         }
 
         match evaluate(&mut grabber, &trigger.rule) {
-            Some(true) => {
+            Some(Some(hit)) => {
                 capture_failures = 0;
                 matches_since_recast += 1;
                 log::info!(
@@ -755,14 +772,11 @@ pub fn run_trigger_loop(
                         break;
                     }
                     let label = format!("Click position {}", index + 1);
-                    if let Err(reason) = guarded_click(
-                        app,
-                        &label,
-                        action.x,
-                        action.y,
-                        buttons,
-                        pick(trigger.hold, &mut rng),
-                    ) {
+                    let (x, y) =
+                        click_target((action.x, action.y), Some(hit), trigger.click_at_found);
+                    if let Err(reason) =
+                        guarded_click(app, &label, x, y, buttons, pick(trigger.hold, &mut rng))
+                    {
                         return (clicks, reason);
                     }
                     clicks += 1;
@@ -794,7 +808,7 @@ pub fn run_trigger_loop(
                     sleep_interruptible(cooldown, control, &no_abort);
                 }
             }
-            Some(false) => {
+            Some(None) => {
                 capture_failures = 0;
                 if let Some(recast) = trigger.recast.as_ref() {
                     if recast.idle_timeout_ms > 0

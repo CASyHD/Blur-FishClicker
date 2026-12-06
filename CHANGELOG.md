@@ -4,6 +4,11 @@
 
 - Added macOS support (12.3+, Apple silicon and Intel): CoreGraphics input, global hotkeys, screen capture for the Pixel Trigger, click overlay and a permission onboarding banner.
 - Added a macOS GitHub Actions workflow (check, test, unsigned .app/.dmg).
+- Added "Click where found" for the line trigger: clicks land on the spot of line A where the marker was found.
+
+## Fixed
+
+- Fixed the stats database path on macOS (it tried to write to a read-only location).
 
 # v3.10.2 - 06.11.2026 (d.m.y)
 

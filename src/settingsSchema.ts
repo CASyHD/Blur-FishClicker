@@ -437,6 +437,10 @@ const PRESET_FIELDS = {
     default: false,
     ui: { section: "core", control: "toggle" },
   },
+  pixelTriggerClickAtFound: {
+    default: false,
+    ui: { section: "core", control: "toggle" },
+  },
   pixelTriggerCooldownMaxMs: {
     default: 1500,
     limit: PIXEL_DELAY_LIMIT,
@@ -1121,6 +1125,7 @@ const FACTORY_PIXEL_TRIGGER = {
   pixelTriggerCooldownMs: 1000,
   pixelTriggerRecast: DEFAULT_PIXEL_TRIGGER_RECAST,
   pixelTriggerRandomize: false,
+  pixelTriggerClickAtFound: false,
   pixelTriggerCooldownMaxMs: 1500,
   pixelTriggerHoldMs: 35,
   pixelTriggerHoldMaxMs: 60,

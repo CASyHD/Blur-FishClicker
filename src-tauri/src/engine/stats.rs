@@ -79,8 +79,12 @@ fn app_dir() -> PathBuf {
             return dir;
         }
     }
-    let app_data = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(app_data).join("BlurAutoClicker")
+    // macOS has no %APPDATA%; use ~/Library/Application Support like the diagnostics.
+    #[cfg(target_os = "macos")]
+    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(not(target_os = "macos"))]
+    let base = PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string()));
+    base.join("BlurAutoClicker")
 }
 
 fn stats_db_path() -> PathBuf {
