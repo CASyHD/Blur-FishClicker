@@ -749,6 +749,7 @@ fn show_overlay_window(window: &tauri::WebviewWindow) -> AppResult<()> {
     );
     window.set_always_on_top(true)?;
     window.show()?;
+    crate::macos::appkit::harden_overlay_window(window);
     // The window number only exists once the window is on screen. Publishing it
     // lets the pixel trigger capture everything *below* the overlay.
     let number = crate::macos::appkit::window_number(window);

@@ -23,6 +23,11 @@ import {
   type PixelTriggerPoint,
 } from "../../../settingsSchema";
 import { CardDivider, NumInput, ToggleBtn } from "../advanced/sections/shared";
+import {
+  formatCountdown,
+  useCooldown,
+  useSecondsLeft,
+} from "../../../cooldown";
 
 interface Props {
   settings: Settings;
@@ -312,6 +317,7 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 export default function TriggerPanel({ settings, update, running }: Props) {
+  const cooldownLeft = useSecondsLeft(useCooldown(running));
   const liveColor = settings.pixelTriggerLiveColor;
   const randomize = settings.pixelTriggerRandomize;
   const cursor = usePolling<PixelSample>(
@@ -563,7 +569,11 @@ export default function TriggerPanel({ settings, update, running }: Props) {
           </span>
           <span className="trig-status-text">{statusText}</span>
           {running && settings.pixelTriggerEnabled && (
-            <span className="trig-running">running</span>
+            <span className="trig-running">
+              {cooldownLeft !== null
+                ? `cooldown ${formatCountdown(cooldownLeft)}`
+                : "running"}
+            </span>
           )}
           {liveColor && (
             <span className="trig-cursor">

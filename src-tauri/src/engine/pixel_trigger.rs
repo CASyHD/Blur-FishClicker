@@ -12,7 +12,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
@@ -26,7 +26,7 @@ use super::pixel_match::{
 };
 use super::process;
 use super::rng::SmallRng;
-use super::worker::{emit_status, sleep_interruptible, RunControl};
+use super::worker::{emit_status, now_epoch_ms, sleep_interruptible, RunControl};
 use super::ClickerConfig;
 use super::CLICK_COUNT;
 use crate::error::{AppError, AppResult};
@@ -602,6 +602,18 @@ pub fn point_on_main_window(app: &tauri::AppHandle, x: i32, y: i32) -> bool {
     px >= left && px < left + width && py >= top && py < top + height
 }
 
+/// Tells the UI that a cooldown started (`Some`) or ended (`None`), so it can show
+/// a live countdown. Sent as an absolute end time; the UI ticks on its own clock.
+fn emit_cooldown(app: &tauri::AppHandle, cooldown: Option<Duration>) {
+    let payload = cooldown.map(|d| {
+        serde_json::json!({
+            "endsAtMs": now_epoch_ms() + d.as_millis() as u64,
+            "totalMs": d.as_millis() as u64,
+        })
+    });
+    let _ = app.emit("pixel-trigger-cooldown", payload);
+}
+
 /// Cursor position plus the colour underneath it.
 pub fn sample_at_cursor(app: &tauri::AppHandle) -> Option<PixelSample> {
     let (x, y) = current_cursor_position()?;
@@ -813,7 +825,9 @@ pub fn run_trigger_loop(
                 emit_status(app);
                 let cooldown = pick(trigger.cooldown, &mut rng);
                 if !cooldown.is_zero() {
+                    emit_cooldown(app, Some(cooldown));
                     sleep_interruptible(cooldown, control, &no_abort);
+                    emit_cooldown(app, None);
                 }
             }
             Some(None) => {

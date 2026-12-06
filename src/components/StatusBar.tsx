@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { useIconHover } from "@animateicons/react";
 import { Volume2Icon, VolumeXIcon } from "@animateicons/react/lucide";
 import UiScaleControl from "./UiScaleControl";
+import { formatCountdown, useCooldown, useSecondsLeft } from "../cooldown";
 import "./StatusBar.css";
 
 interface Props {
@@ -142,6 +143,7 @@ export default memo(function StatusBar({
   onUiScaleChange,
   showScale,
 }: Props) {
+  const cooldownSecondsLeft = useSecondsLeft(useCooldown(running));
   const [elapsedMs, setElapsedMs] = useState(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const baseElapsedRef = useRef(0);
@@ -196,6 +198,10 @@ export default memo(function StatusBar({
       parts.push(`${elapsed} / ${formatElapsed(timeLimitMs)}`);
     } else {
       parts.push(elapsed);
+    }
+
+    if (cooldownSecondsLeft !== null) {
+      parts.push(`Cooldown ${formatCountdown(cooldownSecondsLeft)}`);
     }
 
     if (clickLimitEnabled && clickLimit > 0) {

@@ -3,7 +3,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
-use objc2_app_kit::{NSEvent, NSWindow};
+use objc2_app_kit::{NSColor, NSEvent, NSWindow, NSWindowCollectionBehavior};
 use objc2_foundation::{ns_string, NSActivityOptions, NSProcessInfo};
 
 /// System double-click interval in seconds (System Settings > Mouse).
@@ -62,4 +62,53 @@ pub fn window_number(window: &tauri::WebviewWindow) -> u32 {
     // only read one integer property from it.
     let window = unsafe { &*(ptr as *const NSWindow) };
     u32::try_from(window.windowNumber()).unwrap_or(0)
+}
+
+/// CGScreenSaverWindowLevel: above full-screen apps and the menu bar.
+const OVERLAY_WINDOW_LEVEL: isize = 1000;
+
+/// Makes the overlay a real "HUD": transparent, click-through, on every Space and
+/// above full-screen windows (games, video). Tauri's `always_on_top` only reaches
+/// the floating level and `visibleOnAllWorkspaces` does not set
+/// `FullScreenAuxiliary`, so without this the overlay can sit behind a full-screen
+/// app or on the wrong Space. Runs on the main thread and logs what AppKit ended
+/// up with, so a missing overlay can be diagnosed from the log.
+pub fn harden_overlay_window(window: &tauri::WebviewWindow) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(ptr) = target.ns_window() else {
+            log::warn!("[Overlay] no NSWindow available");
+            return;
+        };
+        if ptr.is_null() {
+            log::warn!("[Overlay] NSWindow pointer is null");
+            return;
+        }
+        // SAFETY: Tauri hands out a live NSWindow pointer and we are on the main
+        // thread, which AppKit window calls require.
+        let ns = unsafe { &*(ptr as *const NSWindow) };
+        ns.setOpaque(false);
+        ns.setBackgroundColor(Some(&NSColor::clearColor()));
+        ns.setHasShadow(false);
+        ns.setIgnoresMouseEvents(true);
+        ns.setHidesOnDeactivate(false);
+        ns.setLevel(OVERLAY_WINDOW_LEVEL);
+        ns.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        ns.orderFrontRegardless();
+        log::info!(
+            "[Overlay] AppKit: level={} alpha={} opaque={} visible={} on_active_space={} occlusion={:?} frame={:?}",
+            ns.level(),
+            ns.alphaValue(),
+            ns.isOpaque(),
+            ns.isVisible(),
+            ns.isOnActiveSpace(),
+            ns.occlusionState(),
+            ns.frame()
+        );
+    });
 }
