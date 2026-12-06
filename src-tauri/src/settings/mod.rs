@@ -102,6 +102,12 @@ fn default_check_tolerance() -> u32 {
 #[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PixelTriggerLineSettings {
+    /// "horizontal" (left to right at a fixed y) or "vertical" (top to bottom at a fixed x).
+    #[serde(default = "default_line_orientation")]
+    pub orientation: String,
+    /// false = one-colour search: line A alone decides, line B is ignored.
+    #[serde(default = "default_true")]
+    pub check_enabled: bool,
     #[serde(default)]
     pub x1: i32,
     #[serde(default)]
@@ -110,6 +116,15 @@ pub struct PixelTriggerLineSettings {
     pub anchor_y: i32,
     #[serde(default)]
     pub check_y: i32,
+    /// Vertical lines: top and bottom end, and the fixed x of line A / line B.
+    #[serde(default)]
+    pub y1: i32,
+    #[serde(default)]
+    pub y2: i32,
+    #[serde(default)]
+    pub anchor_x: i32,
+    #[serde(default)]
+    pub check_x: i32,
     #[serde(default = "default_white")]
     pub anchor_color: String,
     #[serde(default = "default_anchor_tolerance")]
@@ -120,13 +135,23 @@ pub struct PixelTriggerLineSettings {
     pub check_tolerance: u32,
 }
 
+fn default_line_orientation() -> String {
+    "horizontal".to_string()
+}
+
 impl Default for PixelTriggerLineSettings {
     fn default() -> Self {
         Self {
+            orientation: default_line_orientation(),
+            check_enabled: true,
             x1: 0,
             x2: 0,
             anchor_y: 0,
             check_y: 0,
+            y1: 0,
+            y2: 0,
+            anchor_x: 0,
+            check_x: 0,
             anchor_color: default_white(),
             anchor_tolerance: default_anchor_tolerance(),
             check_color: default_green(),

@@ -645,6 +645,31 @@ describe("pixel trigger settings", () => {
     expect(defaults.startDelayMs).toBe(0);
   });
 
+  it("keeps vertical and one-colour line settings", () => {
+    const sanitized = sanitizeSettings(
+      {
+        pixelTriggerLine: {
+          orientation: "vertical",
+          checkEnabled: false,
+          y1: 100,
+          y2: 400.9,
+          anchorX: 640,
+          checkX: "bad",
+        },
+      } as unknown as Partial<Settings>,
+      VERSION,
+    );
+
+    expect(sanitized.pixelTriggerLine).toMatchObject({
+      orientation: "vertical",
+      checkEnabled: false,
+      y1: 100,
+      y2: 400,
+      anchorX: 640,
+      checkX: 0,
+    });
+  });
+
   it("sanitizes malformed pixel trigger payloads", () => {
     const sanitized = sanitizeSettings(
       {
@@ -676,10 +701,16 @@ describe("pixel trigger settings", () => {
 
     expect(sanitized.pixelTriggerMode).toBe("line");
     expect(sanitized.pixelTriggerLine).toEqual({
+      orientation: "horizontal",
+      checkEnabled: true,
       x1: 10,
       x2: 0,
       anchorY: 5,
       checkY: 9,
+      y1: 0,
+      y2: 0,
+      anchorX: 0,
+      checkX: 0,
       anchorColor: "#ffffff",
       anchorTolerance: 255,
       checkColor: "#06c105",

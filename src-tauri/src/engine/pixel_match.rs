@@ -66,53 +66,97 @@ impl ColorRule {
     }
 }
 
-/// Line mode: find the anchor colour on line A, then require the check colour
-/// on line B in the same column.
+/// Line mode: find the anchor colour on line A and, unless it is a one-colour
+/// search, require the check colour on line B at the same position.
+///
+/// Horizontal lines run left to right at a fixed y, vertical lines top to
+/// bottom at a fixed x. Coordinates are virtual-screen pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LineRule {
-    /// Left edge (inclusive), virtual-screen coordinates. Always `<= x2`.
-    pub x1: i32,
-    /// Right edge (inclusive).
-    pub x2: i32,
-    pub anchor_y: i32,
-    pub check_y: i32,
+    pub vertical: bool,
+    /// First position along the lines (x when horizontal, y when vertical), inclusive.
+    pub start: i32,
+    /// Last position along the lines, inclusive. Always `>= start`.
+    pub end: i32,
+    /// Fixed coordinate of line A (y when horizontal, x when vertical).
+    pub anchor_at: i32,
+    /// Fixed coordinate of line B. Equals `anchor_at` for a one-colour search.
+    pub check_at: i32,
     pub anchor: ColorRule,
-    pub check: ColorRule,
+    /// `None` = one-colour search: line A alone decides.
+    pub check: Option<ColorRule>,
 }
 
 impl LineRule {
     pub fn new(
-        x1: i32,
-        x2: i32,
-        anchor_y: i32,
-        check_y: i32,
+        vertical: bool,
+        start: i32,
+        end: i32,
+        anchor_at: i32,
+        check_at: i32,
         anchor: ColorRule,
-        check: ColorRule,
+        check: Option<ColorRule>,
     ) -> Self {
         Self {
-            x1: x1.min(x2),
-            x2: x1.max(x2),
-            anchor_y,
-            check_y,
+            vertical,
+            start: start.min(end),
+            end: start.max(end),
+            anchor_at,
+            check_at: if check.is_some() { check_at } else { anchor_at },
             anchor,
             check,
         }
     }
 
+    /// Number of pixels along the lines.
     #[inline]
-    pub fn width(&self) -> usize {
-        (self.x2 - self.x1) as usize + 1
+    pub fn length(&self) -> usize {
+        (self.end - self.start) as usize + 1
     }
 
-    /// Top row of the capture rectangle that covers both lines.
+    /// Number of pixels across: 1 for one line, more when line B is elsewhere.
     #[inline]
-    pub fn top(&self) -> i32 {
-        self.anchor_y.min(self.check_y)
+    fn thickness(&self) -> usize {
+        (self.anchor_at - self.check_at).unsigned_abs() as usize + 1
     }
 
     #[inline]
-    pub fn height(&self) -> usize {
-        (self.anchor_y - self.check_y).unsigned_abs() as usize + 1
+    pub fn pixel_count(&self) -> usize {
+        self.length().saturating_mul(self.thickness())
+    }
+
+    /// Capture rectangle `(x, y, width, height)` that covers both lines.
+    pub fn rect(&self) -> (i32, i32, usize, usize) {
+        let across = self.anchor_at.min(self.check_at);
+        if self.vertical {
+            (across, self.start, self.thickness(), self.length())
+        } else {
+            (self.start, across, self.length(), self.thickness())
+        }
+    }
+
+    /// The pixels of the line at fixed coordinate `at`, out of a capture of `rect()`.
+    pub fn extract(&self, pixels: &[Rgb], at: i32) -> Vec<Rgb> {
+        let offset = (at - self.anchor_at.min(self.check_at)) as usize;
+        if self.vertical {
+            let width = self.thickness();
+            (0..self.length())
+                .map(|i| pixels[i * width + offset])
+                .collect()
+        } else {
+            let width = self.length();
+            pixels[offset * width..(offset + 1) * width].to_vec()
+        }
+    }
+
+    /// Screen point at position `pos` along line A.
+    #[inline]
+    pub fn point_at(&self, pos: i32) -> (i32, i32) {
+        if self.vertical {
+            (self.anchor_at, pos)
+        } else {
+            (pos, self.anchor_at)
+        }
     }
 }
 
@@ -126,11 +170,12 @@ pub struct LineEvaluation {
 }
 
 impl LineEvaluation {
-    /// Absolute x of the anchor when the rule matched. `x1` is the line's left edge.
-    pub fn match_x(&self, x1: i32) -> Option<i32> {
+    /// Absolute position of the anchor along the line when the rule matched.
+    /// `start` is the line's first position.
+    pub fn match_pos(&self, start: i32) -> Option<i32> {
         self.anchor_offset
             .filter(|_| self.matched)
-            .map(|offset| x1 + offset as i32)
+            .map(|offset| start + offset as i32)
     }
 }
 
@@ -197,6 +242,30 @@ pub fn evaluate_line(
         anchor_offset: Some(center),
         check_color: Some(check_row[center_in_check]),
         matched,
+    }
+}
+
+/// One-colour search: the anchor colour anywhere on the line.
+pub fn evaluate_single(row: &[Rgb], anchor: &ColorRule) -> LineEvaluation {
+    match find_anchor_center(row, anchor, MIN_ANCHOR_RUN_PX) {
+        Some(center) => LineEvaluation {
+            anchor_offset: Some(center),
+            check_color: None,
+            matched: true,
+        },
+        None => LineEvaluation::default(),
+    }
+}
+
+/// Evaluates a whole capture (of `rule.rect()`) against the rule.
+pub fn evaluate_rule(rule: &LineRule, pixels: &[Rgb]) -> LineEvaluation {
+    let anchor_row = rule.extract(pixels, rule.anchor_at);
+    match &rule.check {
+        Some(check) => {
+            let check_row = rule.extract(pixels, rule.check_at);
+            evaluate_line(&anchor_row, &check_row, &rule.anchor, check)
+        }
+        None => evaluate_single(&anchor_row, &rule.anchor),
     }
 }
 
@@ -368,9 +437,67 @@ mod tests {
 
     #[test]
     fn line_rule_normalizes_edges_and_capture_box() {
-        let rule = LineRule::new(500, 100, 320, 280, white_rule(), green_rule());
-        assert_eq!((rule.x1, rule.x2, rule.width()), (100, 500, 401));
-        assert_eq!((rule.top(), rule.height()), (280, 41));
+        let rule = LineRule::new(false, 500, 100, 320, 280, white_rule(), Some(green_rule()));
+        assert_eq!((rule.start, rule.end, rule.length()), (100, 500, 401));
+        assert_eq!(rule.rect(), (100, 280, 401, 41));
+        assert_eq!(rule.pixel_count(), 401 * 41);
+    }
+
+    #[test]
+    fn vertical_rule_captures_a_tall_box_and_reads_columns() {
+        let rule = LineRule::new(true, 59, 10, 100, 104, white_rule(), Some(green_rule()));
+        assert_eq!((rule.start, rule.end), (10, 59));
+        assert_eq!(rule.rect(), (100, 10, 5, 50));
+
+        // 5 columns (x 100..=104) by 50 rows (y 10..=59), row-major like a capture.
+        let mut pixels = vec![DARK; 5 * 50];
+        for y in 20..30 {
+            pixels[y * 5] = WHITE; // marker on line A (x = 100)
+        }
+        for y in 15..40 {
+            pixels[y * 5 + 4] = GREEN; // zone on line B (x = 104)
+        }
+        let eval = evaluate_rule(&rule, &pixels);
+        assert!(eval.matched);
+        assert_eq!(eval.anchor_offset, Some(24));
+        assert_eq!(eval.match_pos(rule.start), Some(34));
+        assert_eq!(rule.point_at(34), (100, 34));
+    }
+
+    #[test]
+    fn vertical_rule_does_not_match_outside_the_zone() {
+        let rule = LineRule::new(true, 10, 59, 100, 104, white_rule(), Some(green_rule()));
+        let mut pixels = vec![DARK; 5 * 50];
+        for y in 45..55 {
+            pixels[(y - 10) * 5] = WHITE;
+        }
+        for y in 15..30 {
+            pixels[(y - 10) * 5 + 4] = GREEN;
+        }
+        let eval = evaluate_rule(&rule, &pixels);
+        assert!(eval.anchor_offset.is_some());
+        assert!(!eval.matched);
+        assert_eq!(eval.match_pos(rule.start), None);
+    }
+
+    #[test]
+    fn one_colour_rule_ignores_line_b_and_captures_a_single_row() {
+        let rule = LineRule::new(false, 0, 99, 7, 900, white_rule(), None);
+        assert_eq!(rule.check_at, 7);
+        assert_eq!(rule.rect(), (0, 7, 100, 1));
+
+        let hit = row(100, DARK, &[(40, 50, WHITE)]);
+        let eval = evaluate_rule(&rule, &hit);
+        assert!(eval.matched);
+        assert_eq!(eval.check_color, None);
+        assert_eq!(eval.match_pos(rule.start), Some(44));
+        assert_eq!(rule.point_at(44), (44, 7));
+
+        let miss = row(100, DARK, &[]);
+        assert!(!evaluate_rule(&rule, &miss).matched);
+        // A lone stray pixel of the colour does not count.
+        let stray = row(100, DARK, &[(5, 6, WHITE)]);
+        assert!(!evaluate_rule(&rule, &stray).matched);
     }
 
     #[test]
@@ -386,19 +513,19 @@ mod tests {
     }
 
     #[test]
-    fn match_x_is_absolute_and_only_set_on_a_match() {
+    fn match_pos_is_absolute_and_only_set_on_a_match() {
         let arrow = row(400, DARK, &[(150, 162, WHITE)]);
         let bar = row(400, DARK, &[(120, 230, GREEN)]);
         let hit = evaluate_line(&arrow, &bar, &white_rule(), &green_rule());
-        assert_eq!(hit.match_x(1000), Some(1155));
+        assert_eq!(hit.match_pos(1000), Some(1155));
 
         // Anchor found but the check colour is missing: no click position.
         let off_zone = row(400, DARK, &[(300, 312, WHITE)]);
         let miss = evaluate_line(&off_zone, &bar, &white_rule(), &green_rule());
         assert_eq!(miss.anchor_offset, Some(305));
-        assert_eq!(miss.match_x(1000), None);
+        assert_eq!(miss.match_pos(1000), None);
 
-        assert_eq!(LineEvaluation::default().match_x(1000), None);
+        assert_eq!(LineEvaluation::default().match_pos(1000), None);
     }
 
     #[test]

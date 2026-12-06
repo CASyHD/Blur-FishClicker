@@ -19,6 +19,7 @@ import {
   type PixelTriggerAction,
   type PixelTriggerLine,
   type PixelTriggerMode,
+  type PixelTriggerOrientation,
   type PixelTriggerPoint,
 } from "../../../settingsSchema";
 import { CardDivider, NumInput, ToggleBtn } from "../advanced/sections/shared";
@@ -39,6 +40,7 @@ export interface PixelSample {
 export interface PixelProbe {
   matched: boolean;
   anchorX: number | null;
+  anchorY: number | null;
   checkColor: string | null;
   points: { color: string | null; matched: boolean }[];
   error: string | null;
@@ -325,6 +327,14 @@ export default function TriggerPanel({ settings, update, running }: Props) {
   const actions = settings.pixelTriggerActions;
   const mode = settings.pixelTriggerMode;
   const clickAtFound = mode === "line" && settings.pixelTriggerClickAtFound;
+  const vertical = line.orientation === "vertical";
+  const twoLines = line.checkEnabled;
+  // The fixed coordinate of each line and the range along it depend on the direction.
+  const lineAAt = vertical ? line.anchorX : line.anchorY;
+  const lineBAt = vertical ? line.checkX : line.checkY;
+  const rangeStart = vertical ? line.y1 : line.x1;
+  const rangeEnd = vertical ? line.y2 : line.x2;
+  const crossAxis = vertical ? "x" : "y";
 
   const patchLine = useCallback(
     (patch: Partial<PixelTriggerLine>) =>
@@ -491,6 +501,7 @@ export default function TriggerPanel({ settings, update, running }: Props) {
           : actions.map((a) => ({ x: a.x, y: a.y, delayMs: a.delayMs })),
         matched: probe?.matched ?? false,
         anchorX: probe?.anchorX ?? null,
+        anchorY: probe?.anchorY ?? null,
         recast: recast.enabled
           ? recast.steps
               .filter((step) => step.x !== 0 || step.y !== 0)
@@ -520,8 +531,12 @@ export default function TriggerPanel({ settings, update, running }: Props) {
     ? probe.error
     : mode === "line"
       ? probe?.anchorX != null
-        ? `Marker at x ${probe.anchorX}`
-        : "Marker not found on line A"
+        ? `${twoLines ? "Marker" : "Colour"} at ${
+            vertical ? `y ${probe.anchorY}` : `x ${probe.anchorX}`
+          }`
+        : twoLines
+          ? "Marker not found on line A"
+          : "Colour not found on the line"
       : `${probe?.points.filter((p) => p.matched).length ?? 0} / ${points.length} pixels match`;
 
   return (
@@ -625,12 +640,55 @@ export default function TriggerPanel({ settings, update, running }: Props) {
           </div>
           <CardDivider />
           <div className="adv-card-desc">
-            Finds the colour of line A (e.g. a white marker) and clicks when
-            line B has its colour in the same column (e.g. the green zone).
+            {twoLines
+              ? "Finds the colour of line A (e.g. a white marker) and clicks when line B has its colour at the same position (e.g. the green zone)."
+              : "Clicks as soon as the colour appears anywhere on the line."}
           </div>
 
           <div className="trig-row">
-            <Label>Line A · marker</Label>
+            <Label>Direction</Label>
+            <div className="adv-seg-group">
+              {(
+                [
+                  ["horizontal", "Horizontal"],
+                  ["vertical", "Vertical"],
+                ] as [PixelTriggerOrientation, string][]
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`adv-seg-btn ${line.orientation === value ? "active" : ""}`}
+                  onClick={() => patchLine({ orientation: value })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="trig-row">
+            <Label>Search for</Label>
+            <div className="adv-seg-group">
+              {(
+                [
+                  [true, "Marker + zone"],
+                  [false, "One colour"],
+                ] as [boolean, string][]
+              ).map(([value, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className={`adv-seg-btn ${line.checkEnabled === value ? "active" : ""}`}
+                  onClick={() => patchLine({ checkEnabled: value })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="trig-row">
+            <Label>{twoLines ? "Line A · marker" : "Line · colour"}</Label>
             <ColorField
               value={line.anchorColor}
               onChange={(anchorColor) => patchLine({ anchorColor })}
@@ -646,11 +704,13 @@ export default function TriggerPanel({ settings, update, running }: Props) {
                 style={TOL_STYLE}
               />
             </div>
-            <span className="trig-dim">y</span>
+            <span className="trig-dim">{crossAxis}</span>
             <div className="adv-numbox-sm">
               <NumInput
-                value={line.anchorY}
-                onChange={(anchorY) => patchLine({ anchorY })}
+                value={lineAAt}
+                onChange={(v) =>
+                  patchLine(vertical ? { anchorX: v } : { anchorY: v })
+                }
                 min={COORD_MIN}
                 max={COORD_MAX}
                 hoverWheel={false}
@@ -660,7 +720,7 @@ export default function TriggerPanel({ settings, update, running }: Props) {
             <Btn
               onClick={() =>
                 captureLine("the marker (line A)", (s) => ({
-                  anchorY: s.y,
+                  ...(vertical ? { anchorX: s.x } : { anchorY: s.y }),
                   anchorColor: s.color,
                 }))
               }
@@ -669,52 +729,56 @@ export default function TriggerPanel({ settings, update, running }: Props) {
             </Btn>
           </div>
 
-          <div className="trig-row">
-            <Label>Line B · target zone</Label>
-            <ColorField
-              value={line.checkColor}
-              onChange={(checkColor) => patchLine({ checkColor })}
-            />
-            <span className="trig-dim">±</span>
-            <div className="adv-numbox-sm">
-              <NumInput
-                value={line.checkTolerance}
-                onChange={(checkTolerance) => patchLine({ checkTolerance })}
-                min={PIXEL_TOLERANCE_LIMIT.min}
-                max={PIXEL_TOLERANCE_LIMIT.max}
-                hoverWheel={false}
-                style={TOL_STYLE}
+          {twoLines && (
+            <div className="trig-row">
+              <Label>Line B · target zone</Label>
+              <ColorField
+                value={line.checkColor}
+                onChange={(checkColor) => patchLine({ checkColor })}
               />
+              <span className="trig-dim">±</span>
+              <div className="adv-numbox-sm">
+                <NumInput
+                  value={line.checkTolerance}
+                  onChange={(checkTolerance) => patchLine({ checkTolerance })}
+                  min={PIXEL_TOLERANCE_LIMIT.min}
+                  max={PIXEL_TOLERANCE_LIMIT.max}
+                  hoverWheel={false}
+                  style={TOL_STYLE}
+                />
+              </div>
+              <span className="trig-dim">{crossAxis}</span>
+              <div className="adv-numbox-sm">
+                <NumInput
+                  value={lineBAt}
+                  onChange={(v) =>
+                    patchLine(vertical ? { checkX: v } : { checkY: v })
+                  }
+                  min={COORD_MIN}
+                  max={COORD_MAX}
+                  hoverWheel={false}
+                  style={COORD_STYLE}
+                />
+              </div>
+              <Btn
+                onClick={() =>
+                  captureLine("the target zone (line B)", (s) => ({
+                    ...(vertical ? { checkX: s.x } : { checkY: s.y }),
+                    checkColor: s.color,
+                  }))
+                }
+              >
+                Capture
+              </Btn>
             </div>
-            <span className="trig-dim">y</span>
-            <div className="adv-numbox-sm">
-              <NumInput
-                value={line.checkY}
-                onChange={(checkY) => patchLine({ checkY })}
-                min={COORD_MIN}
-                max={COORD_MAX}
-                hoverWheel={false}
-                style={COORD_STYLE}
-              />
-            </div>
-            <Btn
-              onClick={() =>
-                captureLine("the target zone (line B)", (s) => ({
-                  checkY: s.y,
-                  checkColor: s.color,
-                }))
-              }
-            >
-              Capture
-            </Btn>
-          </div>
+          )}
 
           <div className="trig-row">
-            <Label>Range x</Label>
+            <Label>{vertical ? "Range y" : "Range x"}</Label>
             <div className="adv-numbox-sm">
               <NumInput
-                value={line.x1}
-                onChange={(x1) => patchLine({ x1 })}
+                value={rangeStart}
+                onChange={(v) => patchLine(vertical ? { y1: v } : { x1: v })}
                 min={COORD_MIN}
                 max={COORD_MAX}
                 hoverWheel={false}
@@ -724,8 +788,8 @@ export default function TriggerPanel({ settings, update, running }: Props) {
             <span className="trig-dim">to</span>
             <div className="adv-numbox-sm">
               <NumInput
-                value={line.x2}
-                onChange={(x2) => patchLine({ x2 })}
+                value={rangeEnd}
+                onChange={(v) => patchLine(vertical ? { y2: v } : { x2: v })}
                 min={COORD_MIN}
                 max={COORD_MAX}
                 hoverWheel={false}
@@ -734,17 +798,27 @@ export default function TriggerPanel({ settings, update, running }: Props) {
             </div>
             <Btn
               onClick={() =>
-                captureLine("the LEFT end of the bar", (s) => ({ x1: s.x }))
+                captureLine(
+                  vertical
+                    ? "the TOP end of the line"
+                    : "the LEFT end of the bar",
+                  (s) => (vertical ? { y1: s.y } : { x1: s.x }),
+                )
               }
             >
-              Capture left
+              {vertical ? "Capture top" : "Capture left"}
             </Btn>
             <Btn
               onClick={() =>
-                captureLine("the RIGHT end of the bar", (s) => ({ x2: s.x }))
+                captureLine(
+                  vertical
+                    ? "the BOTTOM end of the line"
+                    : "the RIGHT end of the bar",
+                  (s) => (vertical ? { y2: s.y } : { x2: s.x }),
+                )
               }
             >
-              Capture right
+              {vertical ? "Capture bottom" : "Capture right"}
             </Btn>
           </div>
           {mode === "line" && probe?.checkColor && (
@@ -865,9 +939,9 @@ export default function TriggerPanel({ settings, update, running }: Props) {
               onChange={(v) => update({ pixelTriggerClickAtFound: v })}
             />
             <span className="trig-dim">
-              Clicks land on the marker found on line A (x = where it was found,
-              y = line A) instead of the x / y below. Without any row below, one
-              click is sent.
+              Clicks land on the spot of line A where the colour was found
+              instead of the x / y below. Without any row below, one click is
+              sent.
             </span>
           </div>
         )}

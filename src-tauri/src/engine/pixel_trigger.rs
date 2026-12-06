@@ -22,7 +22,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use super::failsafe::should_stop_for_failsafe;
 use super::mouse::{current_cursor_position, get_button_flags, move_mouse, send_mouse_event};
 use super::pixel_match::{
-    click_target, evaluate_line, ColorRule, LineEvaluation, LineRule, MsRange, PointRule, Rgb,
+    click_target, evaluate_rule, ColorRule, LineEvaluation, LineRule, MsRange, PointRule, Rgb,
 };
 use super::process;
 use super::rng::SmallRng;
@@ -170,20 +170,31 @@ fn color_rule(hex: &str, tolerance: u32, what: &str) -> AppResult<ColorRule> {
 }
 
 pub fn line_rule_from_settings(line: &PixelTriggerLineSettings) -> AppResult<LineRule> {
-    let rule = LineRule::new(
-        line.x1,
-        line.x2,
-        line.anchor_y,
-        line.check_y,
-        color_rule(&line.anchor_color, line.anchor_tolerance, "line A")?,
-        color_rule(&line.check_color, line.check_tolerance, "line B")?,
-    );
-    if rule.width() < 2 {
-        return Err(AppError::InvalidSetting(String::from(
-            "Pixel trigger: set the left and right edge of the line first",
-        )));
+    let vertical = line.orientation == "vertical";
+    let anchor = color_rule(&line.anchor_color, line.anchor_tolerance, "line A")?;
+    let check = if line.check_enabled {
+        Some(color_rule(
+            &line.check_color,
+            line.check_tolerance,
+            "line B",
+        )?)
+    } else {
+        None
+    };
+    let (start, end, anchor_at, check_at) = if vertical {
+        (line.y1, line.y2, line.anchor_x, line.check_x)
+    } else {
+        (line.x1, line.x2, line.anchor_y, line.check_y)
+    };
+    let rule = LineRule::new(vertical, start, end, anchor_at, check_at, anchor, check);
+    if rule.length() < 2 {
+        return Err(AppError::InvalidSetting(String::from(if vertical {
+            "Pixel trigger: set the top and bottom end of the line first"
+        } else {
+            "Pixel trigger: set the left and right edge of the line first"
+        })));
     }
-    if rule.width().saturating_mul(rule.height()) > MAX_CAPTURE_PIXELS {
+    if rule.pixel_count() > MAX_CAPTURE_PIXELS {
         return Err(AppError::InvalidSetting(String::from(
             "Pixel trigger: line A and line B are too far apart",
         )));
@@ -444,8 +455,9 @@ pub struct PointProbe {
 #[serde(rename_all = "camelCase")]
 pub struct PixelTriggerProbe {
     pub matched: bool,
-    /// Line mode: absolute x of the detected anchor.
+    /// Line mode: absolute position of the detected anchor on line A.
     pub anchor_x: Option<i32>,
+    pub anchor_y: Option<i32>,
     /// Line mode: colour on line B at the anchor column.
     pub check_color: Option<String>,
     /// Points mode: per-point result, same order as the settings.
@@ -454,19 +466,9 @@ pub struct PixelTriggerProbe {
 }
 
 fn evaluate_line_rule(grabber: &mut ScreenGrabber, rule: &LineRule) -> Option<LineEvaluation> {
-    let width = rule.width();
-    let top = rule.top();
-    let pixels = grabber.capture(rule.x1, top, width, rule.height())?;
-    let row = |y: i32| {
-        let start = (y - top) as usize * width;
-        &pixels[start..start + width]
-    };
-    Some(evaluate_line(
-        row(rule.anchor_y),
-        row(rule.check_y),
-        &rule.anchor,
-        &rule.check,
-    ))
+    let (x, y, width, height) = rule.rect();
+    let pixels = grabber.capture(x, y, width, height)?;
+    Some(evaluate_rule(rule, &pixels))
 }
 
 /// Where the rule matched (line mode: the anchor on line A; points mode: the first pixel).
@@ -476,7 +478,7 @@ type Hit = (i32, i32);
 fn evaluate(grabber: &mut ScreenGrabber, rule: &PixelTriggerRule) -> Option<Option<Hit>> {
     match rule {
         PixelTriggerRule::Line(line) => evaluate_line_rule(grabber, line)
-            .map(|e| e.match_x(line.x1).map(|x| (x, line.anchor_y))),
+            .map(|e| e.match_pos(line.start).map(|pos| line.point_at(pos))),
         PixelTriggerRule::Points(points) => {
             for p in points {
                 if !p.matches(grabber.pixel(p.x, p.y)?) {
@@ -507,12 +509,18 @@ pub fn probe(settings: &ClickerSettings) -> PixelTriggerProbe {
     };
     match rule {
         PixelTriggerRule::Line(line) => match evaluate_line_rule(&mut grabber, &line) {
-            Some(eval) => PixelTriggerProbe {
-                matched: eval.matched,
-                anchor_x: eval.anchor_offset.map(|o| line.x1 + o as i32),
-                check_color: eval.check_color.map(Rgb::to_hex),
-                ..PixelTriggerProbe::default()
-            },
+            Some(eval) => {
+                let anchor = eval
+                    .anchor_offset
+                    .map(|o| line.point_at(line.start + o as i32));
+                PixelTriggerProbe {
+                    matched: eval.matched,
+                    anchor_x: anchor.map(|p| p.0),
+                    anchor_y: anchor.map(|p| p.1),
+                    check_color: eval.check_color.map(Rgb::to_hex),
+                    ..PixelTriggerProbe::default()
+                }
+            }
             None => PixelTriggerProbe {
                 error: Some(String::from("Screen capture failed")),
                 ..PixelTriggerProbe::default()

@@ -555,34 +555,59 @@
 
             const line = data.line;
             if (data.mode === 'line' && line) {
-                const x1 = ptNum(line.x1), x2 = ptNum(line.x2);
-                const ay = ptNum(line.anchorY), cy = ptNum(line.checkY);
-                if (x1 !== null && x2 !== null && ay !== null && cy !== null && x1 !== x2) {
-                    const left = X(Math.min(x1, x2));
-                    const right = X(Math.max(x1, x2)) + 1 / scale;
-                    const width = right - left;
-                    const bands = [
-                        [ay, ptColor(line.anchorColor, '#ffffff'), 'A'],
-                        [cy, ptColor(line.checkColor, '#06c105'), 'B'],
-                    ];
-                    for (const [y, color, label] of bands) {
-                        const top = Y(y);
-                        ptEl('pt-stroke', { left: left + 'px', top: (top - GAP - 2) + 'px', width: width + 'px', background: color });
-                        ptEl('pt-stroke', { left: left + 'px', top: (top + GAP + 1 / scale) + 'px', width: width + 'px', background: color });
-                        ptEl('pt-label', { left: (left - 26) + 'px', top: top + 'px' }, label);
+                // U runs along the lines, V across them (x/y swap for vertical lines).
+                const vertical = line.orientation === 'vertical';
+                const single = line.checkEnabled === false;
+                const s1 = ptNum(vertical ? line.y1 : line.x1), s2 = ptNum(vertical ? line.y2 : line.x2);
+                const a = ptNum(vertical ? line.anchorX : line.anchorY);
+                const c = single ? a : ptNum(vertical ? line.checkX : line.checkY);
+                if (s1 !== null && s2 !== null && a !== null && c !== null && s1 !== s2) {
+                    const U = vertical ? Y : X;
+                    const V = vertical ? X : Y;
+                    const from = U(Math.min(s1, s2));
+                    const to = U(Math.max(s1, s2)) + 1 / scale;
+                    const length = to - from;
+                    const bands = [[a, ptColor(line.anchorColor, '#ffffff'), single ? '' : 'A']];
+                    if (!single) bands.push([c, ptColor(line.checkColor, '#06c105'), 'B']);
+                    for (const [at, color, label] of bands) {
+                        const mid = V(at);
+                        for (const off of [-(GAP + 2), GAP + 1 / scale]) {
+                            if (vertical) {
+                                ptEl('pt-stroke', { left: (mid + off) + 'px', top: from + 'px', width: '2px', height: length + 'px', background: color });
+                            } else {
+                                ptEl('pt-stroke', { left: from + 'px', top: (mid + off) + 'px', width: length + 'px', background: color });
+                            }
+                        }
+                        if (label) {
+                            ptEl('pt-label', vertical
+                                ? { left: (mid - 4) + 'px', top: (from - 16) + 'px' }
+                                : { left: (from - 26) + 'px', top: mid + 'px' }, label);
+                        }
                     }
-                    const minY = Y(Math.min(ay, cy)) - GAP - 10;
-                    const maxY = Y(Math.max(ay, cy)) + GAP + 10;
-                    for (const x of [left - 2, right]) {
-                        ptEl('pt-cap', { left: (x - 1) + 'px', top: minY + 'px', height: (maxY - minY) + 'px' });
+                    const lo = V(Math.min(a, c)) - GAP - 10;
+                    const hi = V(Math.max(a, c)) + GAP + 10;
+                    for (const end of [from - 2, to]) {
+                        if (vertical) {
+                            ptEl('pt-cap', { left: lo + 'px', top: (end - 1) + 'px', width: (hi - lo) + 'px', height: '0', borderLeft: '0', borderTop: '2px dashed rgba(255, 255, 255, 0.75)' });
+                        } else {
+                            ptEl('pt-cap', { left: (end - 1) + 'px', top: lo + 'px', height: (hi - lo) + 'px' });
+                        }
                     }
-                    const anchorX = ptNum(data.anchorX);
-                    if (anchorX !== null) {
+                    const anchorPos = ptNum(vertical ? data.anchorY : data.anchorX);
+                    if (anchorPos !== null) {
                         const tickColor = matched ? 'rgb(34, 200, 70)' : 'rgb(255, 150, 0)';
-                        ptEl('pt-tick', { left: (X(anchorX) - 6) + 'px', top: (minY - 8) + 'px', borderTop: '8px solid ' + tickColor });
-                        ptEl('pt-tick', { left: (X(anchorX) - 6) + 'px', top: maxY + 'px', borderBottom: '8px solid ' + tickColor });
+                        const at = U(anchorPos) - 6;
+                        if (vertical) {
+                            ptEl('pt-tick', { left: (lo - 8) + 'px', top: at + 'px', borderLeft: '8px solid ' + tickColor, borderRight: '0', borderTop: '6px solid transparent', borderBottom: '6px solid transparent' });
+                            ptEl('pt-tick', { left: hi + 'px', top: at + 'px', borderRight: '8px solid ' + tickColor, borderLeft: '0', borderTop: '6px solid transparent', borderBottom: '6px solid transparent' });
+                        } else {
+                            ptEl('pt-tick', { left: at + 'px', top: (lo - 8) + 'px', borderTop: '8px solid ' + tickColor });
+                            ptEl('pt-tick', { left: at + 'px', top: hi + 'px', borderBottom: '8px solid ' + tickColor });
+                        }
                     }
-                    ptEl('pt-status' + (matched ? ' on' : ''), { left: (right + 10) + 'px', top: ((minY + maxY) / 2) + 'px' }, matched ? 'MATCH' : 'no match');
+                    ptEl('pt-status' + (matched ? ' on' : ''), vertical
+                        ? { left: (hi + 12) + 'px', top: ((from + to) / 2) + 'px' }
+                        : { left: (to + 10) + 'px', top: ((lo + hi) / 2) + 'px' }, matched ? 'MATCH' : 'no match');
                 }
             }
 

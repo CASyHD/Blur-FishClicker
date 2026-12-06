@@ -19,6 +19,7 @@ export type PresetId = string;
 export type RateInputMode = "rate" | "duration";
 export type ProcessListMode = "whitelist" | "blacklist";
 export type PixelTriggerMode = "line" | "points";
+export type PixelTriggerOrientation = "horizontal" | "vertical";
 export type IndicatorCorner =
   "top-right" | "top-left" | "bottom-right" | "bottom-left";
 export type IndicatorColorMode = "theme" | "black" | "white" | "custom";
@@ -46,10 +47,19 @@ export interface ClickPoint {
 
 /** Line mode: anchor colour on line A, check colour on line B in the same column. */
 export interface PixelTriggerLine {
+  /** Horizontal: left to right at a fixed y. Vertical: top to bottom at a fixed x. */
+  orientation: PixelTriggerOrientation;
+  /** false = search for the line A colour only; line B is ignored. */
+  checkEnabled: boolean;
   x1: number;
   x2: number;
   anchorY: number;
   checkY: number;
+  /** Vertical lines: top and bottom end, fixed x of line A and line B. */
+  y1: number;
+  y2: number;
+  anchorX: number;
+  checkX: number;
   anchorColor: string;
   anchorTolerance: number;
   checkColor: string;
@@ -116,10 +126,16 @@ export const PIXEL_HOLD_LIMIT = { min: 0, max: 10000 };
 const PIXEL_COORD_LIMIT = 99999;
 
 export const DEFAULT_PIXEL_TRIGGER_LINE: PixelTriggerLine = {
+  orientation: "horizontal",
+  checkEnabled: true,
   x1: 0,
   x2: 0,
   anchorY: 0,
   checkY: 0,
+  y1: 0,
+  y2: 0,
+  anchorX: 0,
+  checkX: 0,
   anchorColor: "#ffffff",
   anchorTolerance: 30,
   checkColor: "#06c105",
@@ -1507,10 +1523,17 @@ export function sanitizePixelTriggerLine(value: unknown): PixelTriggerLine {
   if (!value || typeof value !== "object") return { ...d };
   const v = value as Partial<PixelTriggerLine>;
   return {
+    orientation: v.orientation === "vertical" ? "vertical" : "horizontal",
+    checkEnabled:
+      typeof v.checkEnabled === "boolean" ? v.checkEnabled : d.checkEnabled,
     x1: sanitizeCoord(v.x1),
     x2: sanitizeCoord(v.x2),
     anchorY: sanitizeCoord(v.anchorY),
     checkY: sanitizeCoord(v.checkY),
+    y1: sanitizeCoord(v.y1),
+    y2: sanitizeCoord(v.y2),
+    anchorX: sanitizeCoord(v.anchorX),
+    checkX: sanitizeCoord(v.checkX),
     anchorColor: sanitizeHexColor(v.anchorColor, d.anchorColor),
     anchorTolerance: sanitizeTolerance(v.anchorTolerance, d.anchorTolerance),
     checkColor: sanitizeHexColor(v.checkColor, d.checkColor),
